@@ -244,6 +244,45 @@ def _rdp(pts: list[tuple[float, float]], tol: float) -> list[tuple[float, float]
     return _rdp(pts[: worst_i + 1], tol)[:-1] + _rdp(pts[worst_i:], tol)
 
 
+def _lookahead(path: list[tuple[float, float]], x: float, y: float, dist: float) -> tuple[float, float]:
+    """A point this far ahead of the dog along the path, not back toward the start."""
+    if len(path) == 1:
+        return path[0]
+    best_i = 0
+    best_t = 0.0
+    best_d = 1e18
+    for i in range(len(path) - 1):
+        ax, ay = path[i]
+        bx, by = path[i + 1]
+        dx, dy = bx - ax, by - ay
+        seg2 = dx * dx + dy * dy
+        if seg2 < 1e-12:
+            t = 0.0
+        else:
+            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / seg2))
+        px, py = ax + t * dx, ay + t * dy
+        gap = (x - px) ** 2 + (y - py) ** 2
+        if gap < best_d:
+            best_d = gap
+            best_i = i
+            best_t = t
+    ax, ay = path[best_i]
+    bx, by = path[best_i + 1]
+    cx, cy = ax + best_t * (bx - ax), ay + best_t * (by - ay)
+    remain = dist
+    i = best_i
+    while i < len(path) - 1 and remain > 0:
+        nx, ny = path[i + 1]
+        sx, sy = (cx, cy) if i == best_i else path[i]
+        seg = math.hypot(nx - sx, ny - sy)
+        if seg >= remain and seg > 1e-9:
+            t = remain / seg
+            return sx + t * (nx - sx), sy + t * (ny - sy)
+        remain -= seg
+        i += 1
+    return path[-1]
+
+
 def follow(pose: tuple[float, float, float], path: list[tuple[float, float]], speed: float) -> tuple[float, float, bool]:
     """Return vx, wz, arrived. Body frame: +x forward."""
     if not path:
@@ -252,26 +291,11 @@ def follow(pose: tuple[float, float, float], path: list[tuple[float, float]], sp
     gx, gy = path[-1]
     if math.hypot(gx - x, gy - y) < 0.35:
         return 0.0, 0.0, True
-    # Look ahead about 0.6 m along the polyline.
-    target = path[-1]
-    remain = 0.6
-    prev = (x, y)
-    for pt in path:
-        seg = math.hypot(pt[0] - prev[0], pt[1] - prev[1])
-        if seg >= remain:
-            if seg < 1e-6:
-                target = pt
-            else:
-                t = remain / seg
-                target = (prev[0] + t * (pt[0] - prev[0]), prev[1] + t * (pt[1] - prev[1]))
-            break
-        remain -= seg
-        prev = pt
-        target = pt
+    target = _lookahead(path, x, y, 1.2)
     err = _wrap(math.atan2(target[1] - y, target[0] - x) - yaw)
-    if abs(err) > 0.7:
+    if abs(err) > 1.15:
         return 0.0, max(-0.5, min(0.5, 0.9 * err)), False
-    vx = speed * max(0.25, math.cos(err))
+    vx = speed * max(0.2, math.cos(err))
     wz = max(-0.6, min(0.6, 1.2 * err))
     return vx, wz, False
 

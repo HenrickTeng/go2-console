@@ -25,6 +25,26 @@ def test_follow_stops_at_goal():
     assert done and vx == 0 and wz == 0
 
 
+def test_follow_keeps_looking_forward():
+    import math
+
+    path = [(0.0, 0.0), (5.0, 0.0)]
+    vx, wz, done = follow((1.2, 0.05, 0.0), path, 0.22)
+    assert not done
+    assert vx > 0.15
+    assert abs(wz) < 0.35
+    x, y, yaw = 0.0, 0.0, 0.2
+    for _ in range(40):
+        vx, wz, done = follow((x, y, yaw), path, 0.22)
+        if done:
+            break
+        yaw += wz * 0.1
+        x += math.cos(yaw) * vx * 0.1
+        y += math.sin(yaw) * vx * 0.1
+    assert x > 0.6
+    assert abs(yaw) < 1.2
+
+
 def test_mission_wait_between_places():
     parsed = parse_mission("先去饭堂，等人，再去教室", ["饭堂", "教室"])
     assert parsed["ok"]

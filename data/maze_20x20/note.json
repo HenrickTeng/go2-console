@@ -1,0 +1,10 @@
+{
+  "title": "20×20迷宫",
+  "cells": 20,
+  "cell_m": 4.0,
+  "wall_m": 0.2,
+  "clear_m": 3.8,
+  "size_m": 80.0,
+  "resolution": 0.2,
+  "seed": 20
+}

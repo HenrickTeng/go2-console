@@ -1,0 +1,11 @@
+{
+  "title": "5×5迷宫·多路",
+  "cells": 5,
+  "cell_m": 4.0,
+  "wall_m": 0.2,
+  "clear_m": 3.8,
+  "size_m": 20.0,
+  "resolution": 0.2,
+  "seed": 5,
+  "loops": true
+}
