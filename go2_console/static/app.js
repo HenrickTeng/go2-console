@@ -846,15 +846,17 @@ async function poll() {
     $("map-status").textContent = "控制台连接中断";
   }
 }
+// 第二项只存图的名字，真正的 SVG 由 showLesson 调 lessonFigure() 生成。
+// 白话说明（第三项）保持原样，一句都不动。
 const LESSONS = {
-  dijkstra: ["Dijkstra", waveSvg("#38bdf8", "从起点往外扩"), "从起点一圈一圈往外加。每一圈都先处理已经确认离起点最近的格子，先不管目标在哪个方向，所以地图上会铺开一整片，直到碰到目标。黄格子是这一轮新算到的，蓝格子是之前已经确认过的。"],
-  astar: ["A*", waveSvg("#a78bfa", "先朝目标搜"), "和 Dijkstra 同一张格子，但每次优先算「已经走过的步数，加上离目标的直线距离」。颜色会朝目标伸过去，而不是铺满一整圈。基础功能里的自主导航用的就是这个：墙先按 0.22 米加厚，再搜。"],
-  rrt: ["RRT", treeSvg(false), "从起点和终点各长一棵树。在空地上随机撒点，朝那个点一直走到撞墙，另一棵再朝这边接。两棵接到一起就有一条路。绿点接上了，红点撞墙丢掉。同样的图每次撒的点不一样，路也就不一样。"],
-  rrtstar: ["RRT*", treeSvg(true), "同样是两棵树往一起长。新点会在附近几根树枝里挑更短的一根接上，再把旁边绕远的树枝改接到自己身上。黄色线就是改接。路通常比 RRT 直一些，仍然不是每次都同一条。"],
-  none: ["只跟全局路径", followSvg(), "不看旁边的人，只盯着蓝线往前走。前方大约 1.6 米被挡住就停住。先用这个，把人拖到蓝线上，看它停下，再换下面三种。"],
-  dwa: ["DWA", fanSvg(), "每一拍朝前撒几条固定弧线。淡青是试探，深青是选中的。整条都会进墙的扔掉，不会拿来平均。剩下的里面挑更沿蓝线、又离墙远一点的那条，只走这一下。蓝线先不改。"],
-  mppi: ["MPPI", fanSvg(), "先按蓝线估一个走法，再撒一批带噪声的弧线。进墙的不参与平均。若左右两条平均后又正对墙，就改走其中最好的一条。深青是这一拍真正走的。"],
-  avoid: ["动态避障", avoidSvg(), "朝前看左、中、右。中间有东西就减速，哪一侧更空就往哪边转。选中的弧线如果会进墙，就原地转向空的一侧，不往墙里开。"],
+  dijkstra: ["Dijkstra", "dijkstra", "从起点一圈一圈往外加。每一圈都先处理已经确认离起点最近的格子，先不管目标在哪个方向，所以地图上会铺开一整片，直到碰到目标。黄格子是这一轮新算到的，蓝格子是之前已经确认过的。"],
+  astar: ["A*", "astar", "和 Dijkstra 同一张格子，但每次优先算「已经走过的步数，加上离目标的直线距离」。颜色会朝目标伸过去，而不是铺满一整圈。基础功能里的自主导航用的就是这个：墙先按 0.22 米加厚，再搜。"],
+  rrt: ["RRT", "rrt", "从起点和终点各长一棵树。在空地上随机撒点，朝那个点一直走到撞墙，另一棵再朝这边接。两棵接到一起就有一条路。绿点接上了，红点撞墙丢掉。同样的图每次撒的点不一样，路也就不一样。"],
+  rrtstar: ["RRT*", "rrtstar", "同样是两棵树往一起长。新点会在附近几根树枝里挑更短的一根接上，再把旁边绕远的树枝改接到自己身上。黄色线就是改接。路通常比 RRT 直一些，仍然不是每次都同一条。"],
+  none: ["只跟全局路径", "none", "不看旁边的人，只盯着蓝线往前走。前方大约 1.6 米被挡住就停住。先用这个，把人拖到蓝线上，看它停下，再换下面三种。"],
+  dwa: ["DWA", "dwa", "每一拍朝前撒几条固定弧线。淡青是试探，深青是选中的。整条都会进墙的扔掉，不会拿来平均。剩下的里面挑更沿蓝线、又离墙远一点的那条，只走这一下。蓝线先不改。"],
+  mppi: ["MPPI", "mppi", "先按蓝线估一个走法，再撒一批带噪声的弧线。进墙的不参与平均。若左右两条平均后又正对墙，就改走其中最好的一条。深青是这一拍真正走的。"],
+  avoid: ["动态避障", "avoid", "朝前看左、中、右。中间有东西就减速，哪一侧更空就往哪边转。选中的弧线如果会进墙，就原地转向空的一侧，不往墙里开。"],
 };
 
 const TUNE_FIELDS = [
@@ -902,61 +904,329 @@ function renderTune(kind) {
   });
 }
 
-function waveSvg(color, caption) {
-  return `<svg viewBox="0 0 320 88" xmlns="http://www.w3.org/2000/svg">
-    <circle cx="70" cy="44" r="10" fill="#f8fafc"/>
-    <circle cx="70" cy="44" r="24" fill="none" stroke="${color}" stroke-width="6" opacity="0.9"/>
-    <circle cx="70" cy="44" r="38" fill="none" stroke="${color}" stroke-width="6" opacity="0.45"/>
-    <circle cx="250" cy="44" r="8" fill="#4ade80"/>
-    <text x="86" y="28" fill="#e2e8f0" font-size="12">${caption}</text>
-    <text x="214" y="28" fill="#bbf7d0" font-size="12">目标</text>
-  </svg>`;
+// ===== 进阶学习示意图 =====
+// 对应 docs/进阶学习配图需求.md：8 张算法图 + 1 张代价地图图。
+// 八张算法图共用同一间小房间（同一堵墙、同一起点目标、同一条蓝线），
+// 只在叠加层里换算法行为，来回点 Dijkstra/A*、DWA/MPPI 才对得上号。
+// 全部内联 SVG，页面直接打开；不引入图片文件、构建流程或新依赖。
+//
+// 图里的数字以「当前页面内容」为准，不写死。docs/进阶学习配图需求.md 是早期稿，
+// 其中「前方约 0.6 米」「未来 0.8 秒」后来已被页面改掉：
+//   · 停住距离取 LESSONS.none 白话里的米数（现为 1.6 米，与 server.py 的
+//     path_ahead_blocked(cost, pose, path, 1.6) 同值）；
+//   · 往前看距离取 TUNE_FIELDS 的 horizon 默认值（现为 1.6 米）。
+// 页面文案或旋钮默认值以后再改，图会自动跟着变，不必回头改示意图。
+// 示意图非等比例：格距、狗到黄点的像素距离只是「前方一个点」的示意，不按米换算。
+const LESSON_STOP_M = (LESSONS.none[2].match(/前方[^0-9]{0,8}([\d.]+)\s*米/) || [, "1.6"])[1];
+const LESSON_LOOK_M = (TUNE_FIELDS.find((field) => field.key === "horizon") || { value: 1.6 }).value;
+const FIG = { cell: 20, cols: 15, rows: 7, x: 16, y: 20 };
+const fx = (col) => FIG.x + col * FIG.cell + FIG.cell / 2;
+const fy = (row) => FIG.y + row * FIG.cell + FIG.cell / 2;
+const figBox = (col, row, fill, extra = "") =>
+  `<rect x="${FIG.x + col * FIG.cell}" y="${FIG.y + row * FIG.cell}" width="${FIG.cell}" height="${FIG.cell}" fill="${fill}" ${extra}/>`;
+
+const FIG_INNER = [[7, 4], [7, 5]];
+const FIG_WALL = [];
+for (let c = 0; c < FIG.cols; c++) { FIG_WALL.push([c, 0], [c, FIG.rows - 1]); }
+for (let r = 1; r < FIG.rows - 1; r++) { FIG_WALL.push([0, r], [FIG.cols - 1, r]); }
+FIG_INNER.forEach((cell) => FIG_WALL.push(cell));
+const FIG_WALL_KEYS = new Set(FIG_WALL.map(([c, r]) => `${c},${r}`));
+const figIsWall = (c, r) => FIG_WALL_KEYS.has(`${c},${r}`);
+const FIG_START = [2, 4];
+const FIG_GOAL = [12, 4];
+const FIG_ROUTE = [[2, 4], [2, 2], [12, 2], [12, 4]];
+const FIG_DOG_X = fx(5), FIG_DOG_Y = fy(2);
+
+function figWallDist(c, r) {
+  let best = 99;
+  for (const [wc, wr] of FIG_INNER) best = Math.min(best, Math.max(Math.abs(c - wc), Math.abs(r - wr)));
+  return best;
 }
-function treeSvg(star) {
-  const extra = star ? '<line x1="150" y1="58" x2="214" y2="30" stroke="#fbbf24" stroke-width="3"/>' : "";
-  return `<svg viewBox="0 0 320 88" xmlns="http://www.w3.org/2000/svg">
-    <line x1="40" y1="60" x2="110" y2="36" stroke="#a78bfa" stroke-width="2"/>
-    <line x1="110" y1="36" x2="150" y2="58" stroke="#a78bfa" stroke-width="2"/>
-    <line x1="110" y1="36" x2="176" y2="24" stroke="#a78bfa" stroke-width="2"/>
-    <line x1="176" y1="24" x2="230" y2="48" stroke="#a78bfa" stroke-width="2"/>
-    ${extra}
-    <circle cx="40" cy="60" r="5" fill="#f8fafc"/>
-    <circle cx="268" cy="40" r="4" fill="#fb7185"/>
-    <circle cx="300" cy="46" r="6" fill="#4ade80"/>
-    <text x="248" y="22" fill="#fecdd3" font-size="12">丢掉的点</text>
-  </svg>`;
+
+// 底图：能走的格子、墙、未知、墙外两圈加厚（近墙更深）。八张图都用这一张。
+function figRoom() {
+  const W = FIG.cols * FIG.cell, H = FIG.rows * FIG.cell;
+  let s = `<rect x="${FIG.x}" y="${FIG.y}" width="${W}" height="${H}" rx="5" fill="#f4efe4"/>`;
+  for (let r = 1; r < FIG.rows - 1; r++) {
+    for (let c = 1; c < FIG.cols - 1; c++) {
+      if (figIsWall(c, r)) continue;
+      const d = figWallDist(c, r);
+      if (d === 1) s += figBox(c, r, "rgba(245,158,11,0.55)");
+      else if (d === 2) s += figBox(c, r, "rgba(251,191,36,0.20)");
+    }
+  }
+  for (let c = 1; c < FIG.cols; c++) {
+    const x = FIG.x + c * FIG.cell;
+    s += `<line x1="${x}" y1="${FIG.y}" x2="${x}" y2="${FIG.y + H}" stroke="#d8d1c2" stroke-width="0.7" opacity="0.8"/>`;
+  }
+  for (let r = 1; r < FIG.rows; r++) {
+    const y = FIG.y + r * FIG.cell;
+    s += `<line x1="${FIG.x}" y1="${y}" x2="${FIG.x + W}" y2="${y}" stroke="#d8d1c2" stroke-width="0.7" opacity="0.8"/>`;
+  }
+  s += figBox(12, 1, "#c4ccd4") + figBox(13, 1, "#c4ccd4");
+  FIG_WALL.forEach(([c, r]) => { s += figBox(c, r, "#2f3a48"); });
+  return s;
 }
-function followSvg() {
-  return `<svg viewBox="0 0 320 88" xmlns="http://www.w3.org/2000/svg">
-    <path d="M30 60 C 90 60, 120 30, 180 30 S 260 48, 300 40" fill="none" stroke="#38bdf8" stroke-width="3"/>
-    <circle cx="150" cy="34" r="5" fill="#fbbf24"/>
-    <rect x="36" y="48" width="28" height="16" rx="4" fill="#f8fafc"/>
-    <text x="168" y="24" fill="#fde68a" font-size="12">前方约 0.6 米</text>
-  </svg>`;
+
+function figSvg(inner) {
+  return `<svg viewBox="0 0 360 168" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" font-family="Microsoft YaHei, PingFang SC, system-ui, sans-serif"><rect width="360" height="168" fill="#0f172a"/>${figRoom()}${inner}</svg>`;
 }
-function fanSvg() {
-  return `<svg viewBox="0 0 320 88" xmlns="http://www.w3.org/2000/svg">
-    <path d="M40 58 q 70 -10 110 -6" fill="none" stroke="#67e8f9" stroke-width="2"/>
-    <path d="M40 58 q 70 -28 120 -36" fill="none" stroke="#22d3ee" stroke-width="3"/>
-    <path d="M40 58 q 60 10 100 16" fill="none" stroke="#67e8f9" stroke-width="2"/>
-    <path d="M40 58 q 40 -40 70 -8" fill="none" stroke="#fb7185" stroke-width="2"/>
-    <circle cx="210" cy="30" r="10" fill="#e11d48"/>
-    <text x="188" y="62" fill="#fecdd3" font-size="12">撞上的扔掉</text>
-  </svg>`;
+// 标签：半透明深色底衬，保证压在格子上也读得清。最多四个短标签。
+function figTag(x, y, text, color = "#e2e8f0", size = 11) {
+  const w = Math.round(text.length * (size + 1.2) + 12);
+  return `<g><rect x="${x}" y="${y - size - 3}" width="${w}" height="${size + 9}" rx="7" fill="#0f172a" opacity="0.82"/><text x="${x + 6}" y="${y}" fill="${color}" font-size="${size}" font-weight="500">${text}</text></g>`;
 }
-function avoidSvg() {
-  return `<svg viewBox="0 0 320 88" xmlns="http://www.w3.org/2000/svg">
-    <rect x="36" y="46" width="28" height="16" rx="4" fill="#f8fafc"/>
-    <path d="M70 54 L130 30" fill="none" stroke="#4ade80" stroke-width="3"/>
-    <path d="M70 54 L140 54" fill="none" stroke="#fb7185" stroke-width="2" stroke-dasharray="4 3"/>
-    <circle cx="168" cy="54" r="12" fill="#e11d48"/>
-    <text x="190" y="40" fill="#bbf7d0" font-size="12">往空的一侧转</text>
-  </svg>`;
+function figNote(x, y, text, color = "#b6c2d4", size = 10) {
+  return `<text x="${x}" y="${y}" fill="${color}" font-size="${size}">${text}</text>`;
 }
+function figMarks(labels = true) {
+  let s = `<circle cx="${fx(FIG_START[0])}" cy="${fy(FIG_START[1])}" r="6" fill="#f8fafc" stroke="#1565c0" stroke-width="2.5"/>`;
+  s += `<circle cx="${fx(FIG_GOAL[0])}" cy="${fy(FIG_GOAL[1])}" r="8" fill="none" stroke="#4ade80" stroke-width="2.5"/><circle cx="${fx(FIG_GOAL[0])}" cy="${fy(FIG_GOAL[1])}" r="3" fill="#4ade80"/>`;
+  if (labels) {
+    s += figTag(fx(FIG_START[0]) - 18, fy(FIG_START[1]) - 11, "起点", "#cbd5e1");
+    s += figTag(fx(FIG_GOAL[0]) + 12, fy(FIG_GOAL[1]) - 11, "目标", "#bbf7d0");
+  }
+  return s;
+}
+function figRoute() {
+  const pts = FIG_ROUTE.map(([c, r]) => `${fx(c)},${fy(r)}`).join(" ");
+  return `<polyline points="${pts}" fill="none" stroke="#1565c0" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+// 白身子 + 头 + 橙色鼻子，和地图上那只小狗同一个朝向：头朝前。
+function figDog(x, y, deg = 0) {
+  return `<g transform="translate(${x},${y}) rotate(${deg})" stroke="#2a2724" stroke-width="0.9" stroke-linejoin="round"><ellipse cx="-8" cy="-7" rx="3" ry="2" fill="#6d645b"/><ellipse cx="5" cy="-7" rx="3" ry="2" fill="#6d645b"/><ellipse cx="-8" cy="7" rx="3" ry="2" fill="#6d645b"/><ellipse cx="5" cy="7" rx="3" ry="2" fill="#6d645b"/><rect x="-14" y="-7" width="25" height="14" rx="5" fill="#f7f4ee"/><ellipse cx="10" cy="0" rx="5.5" ry="6" fill="#f7f4ee"/><path d="M15 -3 L20 0 L15 3 Z" fill="#c4552a" stroke="none"/></g>`;
+}
+function figBlock(c, r) {
+  const x = fx(c), y = fy(r);
+  return `<circle cx="${x}" cy="${y}" r="17" fill="rgba(225,29,72,0.15)"/><circle cx="${x}" cy="${y}" r="8" fill="#e11d48" stroke="#fff" stroke-width="1.2"/>`;
+}
+function figArrow(x1, y1, x2, y2, color, width = 2) {
+  const a = Math.atan2(y2 - y1, x2 - x1), h = 7;
+  const p1 = `${(x2 - h * Math.cos(a - 0.5)).toFixed(1)},${(y2 - h * Math.sin(a - 0.5)).toFixed(1)}`;
+  const p2 = `${(x2 - h * Math.cos(a + 0.5)).toFixed(1)},${(y2 - h * Math.sin(a + 0.5)).toFixed(1)}`;
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/><path d="M${x2},${y2} L${p1} L${p2} Z" fill="${color}"/>`;
+}
+
+// 1. Dijkstra：从起点铺成一整圈，不朝目标偏；目标还在圈外。
+function figureDijkstra() {
+  let s = "";
+  for (let r = 1; r < FIG.rows - 1; r++) {
+    for (let c = 1; c < FIG.cols - 1; c++) {
+      if (figIsWall(c, r)) continue;
+      const d = Math.hypot(c - FIG_START[0], r - FIG_START[1]);
+      if (d <= 2.2) s += figBox(c, r, "rgba(37,99,235,0.62)");
+      else if (d <= 3.8) s += figBox(c, r, "rgba(37,99,235,0.48)");
+      else if (d <= 5.2) s += figBox(c, r, "rgba(37,99,235,0.32)");
+      else if (d <= 6.3) s += figBox(c, r, "#facc15");
+    }
+  }
+  s += `<circle cx="${fx(FIG_START[0])}" cy="${fy(FIG_START[1])}" r="44" fill="none" stroke="#facc15" stroke-width="1.6" stroke-dasharray="4 5" opacity="0.7"/>`;
+  s += `<circle cx="${fx(FIG_START[0])}" cy="${fy(FIG_START[1])}" r="84" fill="none" stroke="#facc15" stroke-width="1.6" stroke-dasharray="4 5" opacity="0.7"/>`;
+  s += `<circle cx="${fx(FIG_START[0])}" cy="${fy(FIG_START[1])}" r="124" fill="none" stroke="#facc15" stroke-width="1.2" stroke-dasharray="3 7" opacity="0.4"/>`;
+  s += figMarks();
+  s += figTag(132, 40, "不看目标方向", "#fde68a");
+  return figSvg(s);
+}
+
+// 2. A*：同一张栅格，已搜索的是朝目标伸过去的一条带，反方向保持空白。
+function figureAstar() {
+  const band = new Set();
+  [[2,4],[2,3],[2,2],[3,2],[4,2],[5,2],[6,2],[7,2],[8,2],[9,2],[10,2],[11,2],[12,2],[12,3],[12,4]].forEach(([c, r]) => {
+    band.add(`${c},${r}`);
+    if (r === 2 && !figIsWall(c, 3)) band.add(`${c},3`);
+  });
+  let s = "";
+  band.forEach((key) => {
+    const [c, r] = key.split(",").map(Number);
+    s += figBox(c, r, c >= 11 ? "#facc15" : "rgba(37,99,235,0.55)");
+  });
+  s += figMarks();
+  s += figNote(28, 48, "步数 + 直线距离", "#475569", 10);
+  s += figTag(190, 44, "朝目标伸过去", "#c7d2fe");
+  return figSvg(s);
+}
+
+const FIG_RRT_EDGES = [
+  [[2,4],[3,3]], [[3,3],[4,2]], [[4,2],[6,2]], [[6,2],[8,1]], [[8,1],[10,2]],
+  [[3,3],[4,4]], [[4,4],[6,5]], [[6,5],[8,4]], [[8,4],[10,3]], [[10,3],[11,2]],
+  [[4,2],[5,1]], [[6,2],[7,3]], [[8,4],[9,5]],
+];
+function figTree(edges, color, width, extra = "") {
+  return edges.map(([[a, b], [c, d]]) =>
+    `<line x1="${fx(a)}" y1="${fy(b)}" x2="${fx(c)}" y2="${fy(d)}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" ${extra}/>`
+  ).join("");
+}
+
+// 3. RRT：随机撒点、找最近的枝、走一小步、撞上就丢。
+function figureRrt() {
+  let s = figTree(FIG_RRT_EDGES, "#a78bfa", 2);
+  const ok = [
+    { p: [5, 2], from: [4, 2] }, { p: [7, 1], from: [6, 2] },
+    { p: [9, 3], from: [8, 4] }, { p: [6, 4], from: [4, 4] },
+    { p: [10, 2], from: [8, 1] }, { p: [9, 1], from: [8, 1] },
+  ];
+  ok.forEach(({ p, from }) => {
+    s += `<line x1="${fx(from[0])}" y1="${fy(from[1])}" x2="${fx(p[0])}" y2="${fy(p[1])}" stroke="#4ade80" stroke-width="1.6" stroke-dasharray="3 2"/>`;
+    s += `<circle cx="${fx(p[0])}" cy="${fy(p[1])}" r="3.5" fill="#4ade80"/>`;
+  });
+  [[7, 4], [7, 5], [8, 5]].forEach(([c, r]) => {
+    s += `<circle cx="${fx(c)}" cy="${fy(r)}" r="3.5" fill="#fb7185"/>`;
+  });
+  s += figMarks();
+  s += figTag(146, 34, "接上了", "#bbf7d0");
+  s += figTag(196, 148, "撞上就丢", "#fecdd3");
+  return figSvg(s);
+}
+
+// 4. RRT*：同一个构图上画出一次改接，旧枝留成淡紫虚线，新枝是黄色。
+function figureRrtstar() {
+  let s = figTree(FIG_RRT_EDGES, "#a78bfa", 2, 'opacity="0.55"');
+  s += figTree([[[3,3],[4,4]], [[4,4],[6,5]], [[6,5],[8,4]], [[8,4],[10,3]]],
+    "#a78bfa", 2, 'opacity="0.3" stroke-dasharray="4 4"');
+  const chain = [[2,4],[3,3],[4,2],[8,2],[10,2],[12,2],[12,4]];
+  s += `<polyline points="${chain.map(([c, r]) => `${fx(c)},${fy(r)}`).join(" ")}" fill="none" stroke="#7dd3fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>`;
+  s += `<line x1="${fx(4)}" y1="${fy(2)}" x2="${fx(8)}" y2="${fy(2)}" stroke="#fbbf24" stroke-width="3.4" stroke-linecap="round"/>`;
+  s += `<circle cx="${fx(8)}" cy="${fy(2)}" r="4" fill="#fbbf24"/>`;
+  s += figMarks();
+  s += figTag(140, 34, "改接到更短的枝", "#fde68a");
+  s += figTag(224, 128, "原来的旧枝", "#c4b5fd");
+  return figSvg(s);
+}
+
+// 5. 只跟全局路径：盯住前方那个点，旁边多出来的障碍不理。距离取页面白话。
+function figureFollow() {
+  let s = figRoute();
+  s += figBlock(9, 3);
+  s += figDog(FIG_DOG_X, FIG_DOG_Y);
+  const tx = fx(7) + 8;
+  s += `<circle cx="${tx}" cy="${FIG_DOG_Y}" r="5" fill="#fbbf24"/>`;
+  s += figArrow(FIG_DOG_X + 22, FIG_DOG_Y - 12, tx - 4, FIG_DOG_Y - 4, "#fbbf24", 2);
+  s += figMarks(false);
+  s += figTag(112, 40, `前方约 ${LESSON_STOP_M} 米`, "#fde68a");
+  s += figTag(202, 124, "旁边多了障碍", "#fecdd3");
+  return figSvg(s);
+}
+
+// 6. DWA：少量整齐的短弧，一条撞障碍扔掉，一条贴路径的选中。
+function figureDwa() {
+  let s = figRoute();
+  s += figDog(FIG_DOG_X, FIG_DOG_Y);
+  s += figBlock(9, 3);
+  const x = FIG_DOG_X, y = FIG_DOG_Y;
+  const arcs = [
+    { d: `M${x} ${y} Q ${x + 36} ${y - 26} ${x + 68} ${y - 34}`, c: "#67e8f9", w: 1.6 },
+    { d: `M${x} ${y} Q ${x + 40} ${y - 12} ${x + 78} ${y - 14}`, c: "#67e8f9", w: 1.6 },
+    { d: `M${x} ${y} Q ${x + 40} ${y + 2} ${x + 80} ${y - 8}`, c: "#22d3ee", w: 3.6 },
+    { d: `M${x} ${y} Q ${x + 38} ${y + 18} ${x + 66} ${y + 26}`, c: "#67e8f9", w: 1.6 },
+    { d: `M${x} ${y} Q ${x + 42} ${y + 8} ${fx(9) - 4} ${fy(3)}`, c: "#fb7185", w: 2, dash: "5 4" },
+  ];
+  arcs.forEach((a) => {
+    s += `<path d="${a.d}" fill="none" stroke="${a.c}" stroke-width="${a.w}" stroke-linecap="round" ${a.dash ? `stroke-dasharray="${a.dash}"` : ""}/>`;
+  });
+  s += figMarks(false);
+  s += figTag(112, 38, `往前看 ${LESSON_LOOK_M} 米`, "#a5f3fc");
+  s += figTag(214, 116, "扔掉", "#fecdd3");
+  s += figTag(150, 132, "走这一下", "#a5f3fc");
+  return figSvg(s);
+}
+
+// 7. MPPI：一条基准短线 + 十几条带抖动的碎试探线，最后平均成一步。
+function figureMppi() {
+  let s = figRoute();
+  s += figDog(FIG_DOG_X, FIG_DOG_Y);
+  s += figBlock(9, 3);
+  const x = FIG_DOG_X, y = FIG_DOG_Y;
+  s += `<path d="M${x} ${y} Q ${x + 30} ${y - 8} ${x + 62} ${y - 10}" fill="none" stroke="#22d3ee" stroke-width="3.2" stroke-linecap="round"/>`;
+  const seeds = [-30, -24, -18, -13, -8, -3, 2, 7, 12, 17, 22, 27, 32, 38];
+  seeds.forEach((off, i) => {
+    const hit = off > 26;
+    const seg = hit
+      ? `M${x} ${y} L${x + 24} ${y + off * 0.4} L${x + 48} ${y + off * 0.75} L${fx(9) - 6} ${fy(3) - 6}`
+      : `M${x} ${y} L${x + 20} ${y + off * 0.35} L${x + 38} ${y + off * 0.7 + (i % 3 - 1) * 3} L${x + 56} ${y + off * 0.9 + (i % 2 ? 4 : -4)}`;
+    s += `<path d="${seg}" fill="none" stroke="#67e8f9" stroke-width="1.1" stroke-linecap="round" opacity="${hit ? 0.18 : 0.42}"/>`;
+  });
+  s += figArrow(x + 62, y - 10, x + 82, y - 13, "#22d3ee", 2.6);
+  s += figMarks(false);
+  s += figTag(96, 34, "基准", "#a5f3fc");
+  s += figTag(182, 132, "好的几条平均一下", "#a5f3fc");
+  return figSvg(s);
+}
+
+// 8. 动态避障：左中右三根探测线，中间碰到就减速，空的一侧往那边转。
+function figureAvoid() {
+  let s = figRoute();
+  s += figDog(FIG_DOG_X, FIG_DOG_Y);
+  s += figBlock(8, 2);
+  const x = FIG_DOG_X, y = FIG_DOG_Y;
+  s += `<line x1="${x + 18}" y1="${y - 6}" x2="${x + 62}" y2="${y - 34}" stroke="#4ade80" stroke-width="2.4" stroke-linecap="round"/>`;
+  s += figArrow(x + 62, y - 34, x + 78, y - 44, "#4ade80", 2.4);
+  s += `<line x1="${x + 18}" y1="${y}" x2="${fx(8) - 9}" y2="${y}" stroke="#fb7185" stroke-width="2.4" stroke-dasharray="5 4" stroke-linecap="round"/>`;
+  s += `<line x1="${x + 18}" y1="${y + 6}" x2="${x + 52}" y2="${y + 30}" stroke="#fb7185" stroke-width="2.2" stroke-linecap="round"/>`;
+  s += figMarks(false);
+  s += figTag(96, 36, "往这边转", "#bbf7d0");
+  s += figTag(150, 56, "减速", "#fecdd3");
+  return figSvg(s);
+}
+
+// 代价地图那张：同一小栅格上并排三个状态，不跟单选切换。
+function costFigure() {
+  const px = [10, 128, 246], cell = 14, n = 5, gy = 32;
+  const gx = (i) => px[i] + 19;
+  const box = (i, c, r, fill, extra = "") =>
+    `<rect x="${gx(i) + c * cell}" y="${gy + r * cell}" width="${cell}" height="${cell}" fill="${fill}" ${extra}/>`;
+  let s = `<svg viewBox="0 0 360 168" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" font-family="Microsoft YaHei, PingFang SC, system-ui, sans-serif"><rect width="360" height="168" fill="#0f172a"/>`;
+  px.forEach((x, i) => {
+    s += `<rect x="${x}" y="12" width="108" height="128" rx="10" fill="#16233a"/>`;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        s += box(i, c, r, "#f4efe4", 'stroke="#d8d1c2" stroke-width="0.6"');
+      }
+    }
+  });
+  // ① 只有墙：中心一个格子
+  s += box(0, 2, 2, "#2f3a48");
+  // ② 墙外多两圈加厚：紧挨墙的深，外面一圈浅，一眼看出越近越深
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const d = Math.max(Math.abs(c - 2), Math.abs(r - 2));
+      if (d === 0) s += box(1, c, r, "#2f3a48");
+      else if (d === 1) s += box(1, c, r, "rgba(245,158,11,0.68)");
+      else if (d === 2) s += box(1, c, r, "rgba(251,191,36,0.26)");
+    }
+  }
+  // ③ 红点障碍自己也有一圈加厚，旁边用狗身子示意：比一格宽
+  const ox = gx(2) + 2 * cell + cell / 2, oy = gy + 2 * cell + cell / 2;
+  s += `<circle cx="${ox}" cy="${oy}" r="18" fill="rgba(225,29,72,0.16)"/>`;
+  s += `<circle cx="${ox}" cy="${oy}" r="17" fill="none" stroke="rgba(245,158,11,0.65)" stroke-width="3"/>`;
+  s += `<circle cx="${ox}" cy="${oy}" r="6" fill="#e11d48" stroke="#fff" stroke-width="1"/>`;
+  const dx = gx(2) + cell, dy = gy + 4 * cell + 3, dw = cell * 2, dh = cell - 5;
+  s += `<rect x="${dx}" y="${dy}" width="${dw}" height="${dh}" rx="3" fill="#f7f4ee" stroke="#2a2724" stroke-width="0.8"/>`;
+  s += `<path d="M${dx + dw},${dy + 1} L${dx + dw + 6},${dy + dh / 2} L${dx + dw},${dy + dh - 1} Z" fill="#c4552a"/>`;
+  s += figTag(px[0] + 26, 160, "栅格", "#e2e8f0", 12);
+  s += figTag(px[1] + 26, 160, "加厚", "#fde68a", 12);
+  s += figTag(px[2] + 16, 160, "演示障碍", "#fecdd3", 12);
+  s += figTag(px[2] + 8, 128, "狗比一格宽", "#cbd5e1", 10);
+  return s + "</svg>";
+}
+
+function lessonFigure(kind) {
+  switch (kind) {
+    case "dijkstra": return figureDijkstra();
+    case "astar": return figureAstar();
+    case "rrt": return figureRrt();
+    case "rrtstar": return figureRrtstar();
+    case "none": return figureFollow();
+    case "dwa": return figureDwa();
+    case "mppi": return figureMppi();
+    case "avoid": return figureAvoid();
+    default: return figSvg(figMarks());
+  }
+}
+
 function showLesson(kind, box) {
   const item = LESSONS[kind];
   if (!item || !box) return;
-  box.innerHTML = `<strong>${item[0]}</strong>${item[1]}<p>${item[2]}</p>`;
+  box.innerHTML = `<strong>${item[0]}</strong>${lessonFigure(item[1])}<p>${item[2]}</p>`;
 }
 function paintCells(cells, color) {
   const map = mapOnScreen();
@@ -1121,6 +1391,8 @@ $("learn-retry").onclick = async () => {
   const result = await post("/api/learn/retry", {});
   if (!result.ok) $("learn-status").textContent = result.error || "现在不能重试";
 };
+const costBox = $("cost-figure");
+if (costBox) costBox.innerHTML = costFigure();
 showLesson("astar", $("global-explain"));
 showLesson("none", $("local-explain"));
 renderTune("none");

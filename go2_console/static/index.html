@@ -142,6 +142,7 @@
         <p class="hint">节拍按现在的控制台：控制循环 10 次/秒，全局路径大约每秒核对一次，路还通就继续用，被挡住才重算。局部规划跟着这 10 次/秒一起算。电机在 Go2 的运动接口里，这里只发速度，不按别的图上的 20 Hz 或每秒上千次。</p>
         <h2>栅格和代价地图</h2>
         <label class="check"><input id="show-cost" type="checkbox" checked /> 叠上加厚墙的代价地图</label>
+        <div id="cost-figure" class="learn-explain cost-figure"></div>
         <p class="hint">底图是栅格：白的能走，深色是墙，灰的是还没扫到。黄橙色是加厚的一圈，狗有身子宽度，贴着墙走会蹭到，所以规划时这圈不能走。红点是老师放的演示障碍，不写进保存的地图。</p>
         <h2>全局路径</h2>
         <div class="choice" id="global-choices">
