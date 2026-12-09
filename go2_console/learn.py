@@ -208,7 +208,7 @@ def _search_grid(
         cells.append(came[cells[-1]])
     cells.reverse()
     pts = [cell_to_world(grid, i % w, i // w) for i in cells]
-    return {"path": _simplify(pts), "frames": frames, "expanded": len(expanded)}
+    return {"path": _simplify(pts, grid=grid), "frames": frames, "expanded": len(expanded)}
 
 
 def _wave_frames(expanded: list[list[int]]) -> list[dict]:
@@ -495,7 +495,7 @@ def _search_rrt(
         left = _chain(start_tree["nodes"], start_tree["parent"], linked[0])
         right = _chain(goal_tree["nodes"], goal_tree["parent"], linked[1])
         right.reverse()
-        path = _simplify(left + right, 0.06)
+        path = _simplify(left + right, 0.06, grid)
     total = len(start_tree["nodes"]) + len(goal_tree["nodes"])
     return {"path": path, "frames": frames if record else [], "expanded": len(frames), "nodes": total}
 
@@ -567,7 +567,9 @@ def local_command(
     if kind not in LOCAL_PLANNERS:
         kind = "none"
     knobs = clamp_tune(tune)
-    arrived_cmd = follow(pose, path, speed)
+    # Only plain path following uses the wall to shorten the corner aim.
+    # DWA, MPPI and avoid still take over when that aim would hit.
+    arrived_cmd = follow(pose, path, speed, grid if kind == "none" else None)
     if arrived_cmd[2] or kind == "none":
         return _follow_pack(pose, grid, speed, arrived_cmd)
     if kind == "dwa":
@@ -597,8 +599,8 @@ def _follow_pack(pose, grid, speed, arrived_cmd) -> dict:
         "vx": vx,
         "wz": wz,
         "arrived": arrived,
-        "rollouts": [look],
-        "chosen": look,
+        "rollouts": [],
+        "chosen": [],
         "clear": not _hits(grid, look),
     }
 
@@ -919,14 +921,16 @@ def cost_png(base: Grid, thickened: Grid, circles: list[dict], radius_m: float) 
             circle_cells.add(i)
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     pix = img.load()
+    # Distance is measured from the wall face, so the band is darkest against the wall
+    # and fades toward the outer edge. The planner still blocks the whole band.
     sources = []
     for row in range(h):
         base_i = row * w
         for col in range(w):
-            if thickened.data[base_i + col] == 0:
+            if base.data[base_i + col] == 0:
                 continue
             if any(
-                in_bounds(base, col + dc, row + dr) and thickened.data[(row + dr) * w + col + dc] == 0
+                in_bounds(base, col + dc, row + dr) and base.data[(row + dr) * w + col + dc] == 0
                 for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1))
             ):
                 sources.append((col, row))

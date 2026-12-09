@@ -44,55 +44,71 @@
           </div>
         </div>
       </div>
-      <label class="map-pick">选择地图
+      <p id="map-locked" class="map-pick hidden"></p>
+      <label class="map-pick hidden" id="map-pick">选择地图
         <select id="map-select"></select>
       </label>
       <p id="map-status" class="status">正在连接控制台…</p>
-      <div id="session-bar" class="session">
-        <strong>接上真机</strong>
-        <p class="hint">先选一张已有图，或给新图起名，再选模式。新图只会建图。已有图可以接着建，也可以只在这张图上定位。只定位时勾着下面，在地图上点狗现在站的位置。</p>
-        <div class="row">
+      <div id="gate" class="session">
+        <strong>这次用哪一种</strong>
+        <p class="hint">选定后这一次不再更换。虚拟狗只用已保存的地图，不给真机发速度。真机建图可以新开一张，也可以接着一张已有图，从你点的位置和朝向开始。</p>
+        <div class="choice">
+          <label><input type="radio" name="entry-kind" value="virtual" checked /> 已有地图 · 虚拟狗</label>
+          <label><input type="radio" name="entry-kind" value="robot" /> 宇树 Go2 真机建图</label>
+        </div>
+        <div id="gate-virtual">
           <label>地图
-            <select id="session-map"></select>
-          </label>
-          <label id="session-name-label" class="hidden">新图名称
-            <input id="session-name" placeholder="例如 下午走廊" />
+            <select id="gate-virtual-map"></select>
           </label>
         </div>
-        <div class="choice" id="session-modes">
-          <label><input type="radio" name="session-mode" value="mapping" checked /> 建图</label>
-          <label><input id="session-loc" type="radio" name="session-mode" value="localization" /> 只定位</label>
+        <div id="gate-robot" class="hidden">
+          <label>地图
+            <select id="gate-robot-map"></select>
+          </label>
+          <label id="gate-name-label" class="hidden">新图名称
+            <input id="gate-name" placeholder="例如 下午走廊" />
+          </label>
+          <div id="gate-start" class="hidden">
+            <p class="hint">在左边地图上点出发点，再点第二个点定朝向。朝向也可以直接改度数，0 是朝 x 增大的方向。</p>
+            <div class="row">
+              <input id="gate-x" placeholder="x 米" />
+              <input id="gate-y" placeholder="y 米" />
+              <input id="gate-yaw" placeholder="朝向°" value="0" />
+            </div>
+          </div>
         </div>
-        <label id="session-aim" class="check hidden"><input id="session-pick" type="checkbox" checked /> 点地图填写狗的位置</label>
-        <div id="session-pose" class="row hidden">
-          <input id="session-x" placeholder="x 米" />
-          <input id="session-y" placeholder="y 米" />
-          <input id="session-yaw" placeholder="朝向°" value="0" />
-        </div>
-        <button type="button" id="session-start">开始</button>
-        <p id="session-status" class="status"></p>
+        <button type="button" id="gate-enter">进入</button>
+        <p id="gate-status" class="status"></p>
       </div>
     </section>
     <section>
       <section id="panel-mapping" class="panel">
-        <h2>在线建图</h2>
-        <p class="hint">上面是三维激光点云，下面是和 RViz 同一张俯视栅格。点云按住拖动旋转，滚轮拉远拉近。俯视图用滚轮缩放，右键拖动。松键即停。速度不要超过 0.3 m/s。</p>
-        <div class="row">
+        <h2 id="mapping-title">在线建图</h2>
+        <p class="hint real-only">上面是三维激光点云，下面是和 RViz 同一张俯视栅格。点云按住拖动旋转，滚轮拉远拉近。俯视图用滚轮缩放，右键拖动。松键即停。速度不要超过 0.3 m/s。</p>
+        <p class="hint virtual-only">已保存的俯视地图。虚拟狗不接雷达，这一页不显示三维点云，也不遥控真机。</p>
+        <div class="row real-only">
           <button type="button" id="arm-teleop">开始遥控</button>
           <button type="button" id="disarm-teleop" class="ghost">结束遥控</button>
           <button type="button" id="save-map">保存地图</button>
         </div>
-        <label>速度 <span id="speed-label">0.20</span> m/s</label>
-        <input id="speed" type="range" min="0.08" max="0.30" step="0.02" value="0.20" />
-        <div class="keys" id="pad" tabindex="0">
+        <label class="real-only">速度 <span id="speed-label">0.20</span> m/s</label>
+        <input id="speed" class="real-only" type="range" min="0.08" max="0.30" step="0.02" value="0.20" />
+        <div class="keys real-only" id="pad" tabindex="0">
           <kbd data-key="q">Q</kbd><kbd data-key="w">W</kbd><kbd data-key="e">E</kbd>
           <kbd data-key="a">A</kbd><kbd data-key="s">S</kbd><kbd data-key="d">D</kbd>
         </div>
-        <p class="hint">Q 左转，W 前进，E 右转，A 左移，S 后退，D 右移。先点「开始遥控」，再点这组按键。</p>
+        <p class="hint real-only">Q 左转，W 前进，E 右转，A 左移，S 后退，D 右移。先点「开始遥控」，再点这组按键。</p>
       </section>
       <section id="panel-annotate" class="panel hidden">
         <h2>语义标注</h2>
         <p class="hint">在地图上依次点击围出区域，闭合后命名。分区和任务那句话写在这张地图旁边的同一个文件里。换一张地图，就换成那张图自己的分区。禁行区（玻璃、楼梯、桌脚）规划时会绕开。</p>
+        <label>点地图</label>
+        <div class="choice">
+          <label><input type="radio" name="annotate-tool" value="draw" checked /> 画区域</label>
+          <label><input type="radio" name="annotate-tool" value="erase" /> 擦掉路人黑点</label>
+        </div>
+        <p class="hint">散落的小黑点多半是扫图时的路人，点一下或按住拖过，就会从这张地图里擦成白的，并写进文件。连成一长串的不擦，那通常是墙或玻璃门。已经画好的禁行区不会被擦掉。</p>
+        <p id="annotate-status" class="status"></p>
         <div class="row">
           <button type="button" id="close-poly">闭合</button>
           <button type="button" id="undo-pt" class="ghost">撤销一点</button>
@@ -138,13 +154,19 @@
       </section>
       <section id="panel-learn" class="panel hidden">
         <h2>进阶学习</h2>
-        <p class="hint">左边四个功能不动。自主导航仍是 A* 加上原来的路径跟踪。这一页用同一张栅格，先看算法怎么想，再决定让不让狗走。人要在旁边，遥控器拿在手里。</p>
-        <p class="hint">节拍按现在的控制台：控制循环 10 次/秒，全局路径大约每秒核对一次，路还通就继续用，被挡住才重算。局部规划跟着这 10 次/秒一起算。电机在 Go2 的运动接口里，这里只发速度，不按别的图上的 20 Hz 或每秒上千次。</p>
-        <h2>栅格和代价地图</h2>
+        <details class="fold" open>
+          <summary>使用说明</summary>
+          <p class="hint">左边四个功能不动。自主导航仍是 A* 加上原来的路径跟踪。这一页用同一张栅格，先看算法怎么想，再决定让不让狗走。人要在旁边，遥控器拿在手里。</p>
+          <p class="hint">节拍按现在的控制台：控制循环 10 次/秒，全局路径大约每秒核对一次，路还通就继续用，被挡住才重算。局部规划跟着这 10 次/秒一起算。电机在 Go2 的运动接口里，这里只发速度，不按别的图上的 20 Hz 或每秒上千次。</p>
+        </details>
+        <details class="fold" open>
+          <summary>栅格和代价地图</summary>
         <label class="check"><input id="show-cost" type="checkbox" checked /> 叠上加厚墙的代价地图</label>
         <div id="cost-figure" class="learn-explain cost-figure"></div>
         <p class="hint">底图是栅格：白的能走，深色是墙，灰的是还没扫到。黄橙色是加厚的一圈，狗有身子宽度，贴着墙走会蹭到，所以规划时这圈不能走。红点是老师放的演示障碍，不写进保存的地图。</p>
-        <h2>全局路径</h2>
+        </details>
+        <details class="fold" open>
+          <summary>全局路径</summary>
         <div class="choice" id="global-choices">
           <label><input type="radio" name="global-planner" value="dijkstra" /> Dijkstra</label>
           <label><input type="radio" name="global-planner" value="astar" checked /> A*（基础导航用的就是它）</label>
@@ -173,7 +195,9 @@
           <input id="demo-scale" type="range" min="0.25" max="32" step="0.25" value="4" />
           <p class="hint">狗仍按真机的 0.22 m/s 走，只是页面上的时间变成这么多倍。不给真机发速度。局部规划器可以边走边换。</p>
         </div>
-        <h2>局部规划器怎么看</h2>
+        </details>
+        <details class="fold" open>
+          <summary>局部规划器怎么看</summary>
         <ol class="steps">
           <li>先留下一条全局路径：点「播放决策动画」或「只留下路径」。</li>
           <li>点「沿这条路演示」，先保持「不带局部规划器」。</li>
@@ -193,24 +217,27 @@
           <button type="button" id="learn-start">开始前往</button>
           <button type="button" id="learn-stop" class="ghost">停止</button>
         </div>
-        <h2>往路上放障碍</h2>
+        </details>
+        <details class="fold" open>
+          <summary>往路上放障碍</summary>
         <label>障碍形状</label>
         <div class="choice" id="obstacle-shapes">
           <label><input type="radio" name="obstacle-shape" value="person" checked /> 一个人</label>
           <label><input type="radio" name="obstacle-shape" value="pair" /> 并排两个人</label>
           <label><input type="radio" name="obstacle-shape" value="box" /> 大纸箱 60×40 cm</label>
         </div>
-        <p class="hint">点地图放下，按住拖动。右键删掉这一个，或点列表里的「删除」。一个人俯视肩宽 0.5 米、胸厚 0.28 米；并排是两个人肩并肩；纸箱是 60×40 厘米的底面。</p>
+        <p class="hint">先选「放一个演示障碍」，再点空地放下。挪动不必改选项：按住障碍拖，松开即可。拖进墙里会弹回附近空地。右键删掉这一个。「清除路障」清掉全部演示障碍。黄橙色是墙边加厚，不是路障。</p>
         <div class="row">
           <button type="button" id="block-path" class="ghost">堵在这条路上</button>
           <button type="button" id="block-side" class="ghost">侧前方放会动的障碍</button>
         </div>
         <div class="row">
           <button type="button" id="delete-last" class="ghost">删掉刚放的</button>
-          <button type="button" id="clear-blocks" class="ghost">全部清掉</button>
+          <button type="button" id="clear-blocks" class="ghost">清除路障</button>
           <button type="button" id="learn-retry">继续尝试找路</button>
         </div>
         <ul id="obstacle-list" class="places"></ul>
+        </details>
         <p id="learn-status" class="status"></p>
       </section>
     </section>

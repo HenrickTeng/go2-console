@@ -27,6 +27,7 @@ let costImg = new Image();
 let costReady = false;
 let costSeq = -1;
 let costLoading = -1;
+let costCount = 0;
 let heat = null;
 let hctx = null;
 let anim = null;
@@ -45,7 +46,7 @@ document.querySelectorAll("nav button").forEach((btn) => {
       $("panel-" + name).classList.toggle("hidden", name !== tab);
     });
     draft = [];
-    document.body.classList.toggle("view-3d", tab === "mapping");
+    syncCloudView();
     document.body.classList.toggle("drag-dog", tab === "learn" && learnClick === "dog");
     if (tab === "annotate" && state && state.map && shownReady) {
       holdMap = { meta: state.map, image: shown };
@@ -278,19 +279,50 @@ function sendDog(p, hold) {
   });
 }
 
+let eraseDrag = false;
+let eraseSent = 0;
+
+function eraseOn() {
+  const picked = document.querySelector("input[name=annotate-tool]:checked");
+  return tab === "annotate" && picked && picked.value === "erase";
+}
+
+function sendErase(p) {
+  if (!p) return;
+  const now = Date.now();
+  if (now - eraseSent < 50) return;
+  eraseSent = now;
+  post("/api/map/erase", { x: p.x, y: p.y }).then((r) => {
+    const status = $("annotate-status");
+    if (!status) return;
+    if (!r.ok) status.textContent = r.error || "没擦掉";
+    else if (r.skipped === "long") status.textContent = "这一串太长，像墙或玻璃门，没有擦。禁行区还在。";
+    else if (r.cleared) status.textContent = `擦掉了 ${r.cleared} 个黑点，已经写进这张地图。`;
+    else status.textContent = "这里没有散落的黑点。";
+  });
+}
+
 canvas.addEventListener("pointerdown", (ev) => {
-  if (ev.button !== 0 || tab !== "learn" || !state) return;
+  if (ev.button !== 0 || !state) return;
+  if (eraseOn()) {
+    const p = worldFromEvent(ev);
+    if (!p) return;
+    eraseDrag = true;
+    skipClick = true;
+    try { canvas.setPointerCapture(ev.pointerId); } catch (err) { /* click still erases */ }
+    sendErase(p);
+    return;
+  }
+  if (tab !== "learn") return;
   const p = worldFromEvent(ev);
   if (!p) return;
-  if (learnClick === "block") {
-    const hit = obstacleHit(p);
-    if (hit >= 0) {
-      obDrag = hit;
-      skipClick = true;
-      try { canvas.setPointerCapture(ev.pointerId); } catch (err) { /* click still places */ }
-      sendObstacle(hit, p, true);
-      return;
-    }
+  const hit = obstacleHit(p);
+  if (hit >= 0) {
+    obDrag = hit;
+    skipClick = true;
+    try { canvas.setPointerCapture(ev.pointerId); } catch (err) { /* click still places */ }
+    sendObstacle(hit, p, true);
+    return;
   }
   if (state.pose && !state.pose.sim) {
     if (learnClick === "dog" || nearDog(p, ev)) noteDog("真机定位还在，位置跟狗走，不能拖。");
@@ -305,10 +337,15 @@ canvas.addEventListener("pointerdown", (ev) => {
 canvas.addEventListener("pointermove", (ev) => {
   const p = worldFromEvent(ev);
   if (!p) return;
-  if (obDrag >= 0) sendObstacle(obDrag, p, true);
+  if (eraseDrag) sendErase(p);
+  else if (obDrag >= 0) sendObstacle(obDrag, p, true);
   else if (dogDrag) sendDog(p, true);
 });
 canvas.addEventListener("pointerup", (ev) => {
+  if (eraseDrag) {
+    eraseDrag = false;
+    return;
+  }
   const p = worldFromEvent(ev);
   if (obDrag >= 0) {
     const index = obDrag;
@@ -320,7 +357,7 @@ canvas.addEventListener("pointerup", (ev) => {
   dogDrag = false;
   if (p) sendDog(p, false);
 });
-canvas.addEventListener("pointercancel", () => { dogDrag = false; obDrag = -1; });
+canvas.addEventListener("pointercancel", () => { dogDrag = false; obDrag = -1; eraseDrag = false; });
 
 canvas.addEventListener("contextmenu", (ev) => {
   if (tab !== "learn") return;
@@ -344,13 +381,12 @@ canvas.addEventListener("click", (ev) => {
   }
   const p = worldFromEvent(ev);
   if (!p || !state || !state.map) return;
-  if ($("session-pick") && $("session-pick").checked && !$("session-pose").classList.contains("hidden")) {
-    $("session-x").value = p.x.toFixed(2);
-    $("session-y").value = p.y.toFixed(2);
-    $("session-status").textContent = `狗的位置先记成 ${p.x.toFixed(2)}, ${p.y.toFixed(2)}。朝向在右边改，然后点开始。`;
+  if (gateOpen() && gateKind() === "robot" && $("gate-robot-map").value !== "__new__") {
+    placeGateStart(p);
     return;
   }
   if (tab === "annotate") {
+    if (eraseOn()) return;
     draft.push(p);
     draft.closed = false;
     draw();
@@ -466,7 +502,9 @@ function draw() {
   if (image && image.complete && image.naturalWidth) {
     ctx.drawImage(image, view.ox, view.oy, map.width * view.scale, map.height * view.scale);
   }
-  if (tab === "learn" && showCost && costReady && costImg.complete) {
+  const liveBlocks = (state && state.learn && state.learn.obstacles) || [];
+  const staleBlocks = costCount > 0 && liveBlocks.length === 0;
+  if (tab === "learn" && showCost && costReady && costImg.complete && !staleBlocks) {
     ctx.drawImage(costImg, view.ox, view.oy, map.width * view.scale, map.height * view.scale);
   }
   if (tab === "learn" && heat) {
@@ -481,9 +519,10 @@ function draw() {
     anim.edges.forEach((edge) => strokePath(map, edge, "rgba(167,139,250,0.85)", 1.5, false));
     (anim.rewires || []).forEach((edge) => strokePath(map, edge, "#fbbf24", 2, false));
   }
-  const rolls = (tab === "learn" && state && state.nav && state.nav.rollouts) || [];
+  const showLocal = tab === "learn" && state && state.nav && state.nav.active && state.nav.local && state.nav.local !== "none";
+  const rolls = showLocal ? (state.nav.rollouts || []) : [];
   rolls.forEach((pts) => strokePath(map, pts, "rgba(14,165,233,0.35)", 1, false));
-  const chosen = (tab === "learn" && state && state.nav && state.nav.chosen) || [];
+  const chosen = showLocal ? (state.nav.chosen || []) : [];
   if (chosen.length) strokePath(map, chosen, "#0369a1", 3, false);
   const nav = state && state.nav;
   let path = [];
@@ -516,7 +555,51 @@ function draw() {
     ctx.arc(x, y, 6, 0, Math.PI * 2);
     ctx.fill();
   }
+  if (gateOpen() && gateStart) drawGateStart(map);
   if (state && state.pose) drawGo2(map, state.pose);
+}
+
+let gateStart = null;
+
+function gateOpen() {
+  const gate = $("gate");
+  return gate && !gate.classList.contains("hidden");
+}
+
+function gateKind() {
+  const picked = document.querySelector("input[name=entry-kind]:checked");
+  return picked ? picked.value : "virtual";
+}
+
+function placeGateStart(p) {
+  if (!gateStart) {
+    gateStart = { x: p.x, y: p.y, yaw: 0 };
+  } else if (Math.hypot(p.x - gateStart.x, p.y - gateStart.y) > 0.4) {
+    gateStart.yaw = Math.atan2(p.y - gateStart.y, p.x - gateStart.x) * 180 / Math.PI;
+  } else {
+    gateStart = { x: p.x, y: p.y, yaw: Number($("gate-yaw").value) || 0 };
+  }
+  $("gate-x").value = gateStart.x.toFixed(2);
+  $("gate-y").value = gateStart.y.toFixed(2);
+  $("gate-yaw").value = gateStart.yaw.toFixed(0);
+  $("gate-status").textContent = `出发点 ${gateStart.x.toFixed(2)}, ${gateStart.y.toFixed(2)}，朝向 ${gateStart.yaw.toFixed(0)}°。`;
+  draw();
+}
+
+function drawGateStart(map) {
+  const [x, y] = toCanvas(map, gateStart.x, gateStart.y);
+  const yaw = gateStart.yaw * Math.PI / 180;
+  const tip = toCanvas(map, gateStart.x + Math.cos(yaw) * 0.8, gateStart.y + Math.sin(yaw) * 0.8);
+  ctx.strokeStyle = "#7c3aed";
+  ctx.fillStyle = "#7c3aed";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(tip[0], tip[1]);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, 6, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function strokePath(map, path, color, width, dash) {
@@ -653,73 +736,118 @@ function fillMapList() {
   }
 }
 
-function sessionMode() {
-  const picked = document.querySelector("input[name=session-mode]:checked");
-  return picked ? picked.value : "mapping";
-}
-
-function refreshSessionForm() {
-  const isNew = $("session-map").value === "__new__";
-  $("session-name-label").classList.toggle("hidden", !isNew);
-  const loc = $("session-loc");
-  loc.disabled = isNew;
-  if (isNew && loc.checked) {
-    document.querySelector("input[name=session-mode][value=mapping]").checked = true;
-  }
-  const showPose = !isNew && sessionMode() === "localization";
-  $("session-pose").classList.toggle("hidden", !showPose);
-  $("session-aim").classList.toggle("hidden", !showPose);
-}
-
-function fillSessionList() {
-  const sel = $("session-map");
-  if (!sel || !state || !state.maps) return;
-  const sig = state.maps.filter((m) => m.posegraph).map((m) => m.id).join("|");
+function fillNamedSelect(sel, maps, extraNew) {
+  if (!sel || !maps) return;
+  const sig = maps.map((m) => m.id).join("|") + (extraNew ? "|new" : "");
   if (sel.dataset.sig === sig) return;
   const previous = sel.value;
   sel.innerHTML = "";
-  state.maps.filter((m) => m.posegraph).forEach((m) => {
+  maps.forEach((m) => {
     const opt = document.createElement("option");
     opt.value = m.id;
     opt.textContent = m.label;
     sel.appendChild(opt);
   });
-  const fresh = document.createElement("option");
-  fresh.value = "__new__";
-  fresh.textContent = "新建地图";
-  sel.appendChild(fresh);
+  if (extraNew) {
+    const fresh = document.createElement("option");
+    fresh.value = "__new__";
+    fresh.textContent = "新建地图";
+    sel.appendChild(fresh);
+  }
   sel.dataset.sig = sig;
   if (previous && [...sel.options].some((opt) => opt.value === previous)) sel.value = previous;
-  refreshSessionForm();
 }
 
-$("session-map").onchange = async () => {
-  refreshSessionForm();
-  const id = $("session-map").value;
+function refreshGateForm() {
+  const robot = gateKind() === "robot";
+  $("gate-virtual").classList.toggle("hidden", robot);
+  $("gate-robot").classList.toggle("hidden", !robot);
+  const isNew = $("gate-robot-map").value === "__new__";
+  $("gate-name-label").classList.toggle("hidden", !robot || !isNew);
+  $("gate-start").classList.toggle("hidden", !robot || isNew);
+}
+
+function fillGateLists() {
+  if (!state || !state.maps || !gateOpen()) return;
+  fillNamedSelect($("gate-virtual-map"), state.maps, false);
+  fillNamedSelect($("gate-robot-map"), state.maps.filter((m) => m.posegraph), true);
+  refreshGateForm();
+}
+
+function virtualDog() {
+  return !!(state && state.entry && state.entry.kind === "virtual");
+}
+
+function syncCloudView() {
+  document.body.classList.toggle("virtual-dog", virtualDog());
+  document.body.classList.toggle("view-3d", tab === "mapping" && !virtualDog());
+  const tabBtn = document.querySelector("nav button[data-tab=mapping]");
+  if (tabBtn) tabBtn.textContent = virtualDog() ? "俯视地图" : "在线建图";
+  const title = $("mapping-title");
+  if (title) title.textContent = virtualDog() ? "俯视地图" : "在线建图";
+}
+
+function applyEntryLock() {
+  const locked = state && state.entry && state.entry.locked;
+  $("gate").classList.toggle("hidden", !!locked);
+  $("map-pick").classList.add("hidden");
+  const label = $("map-locked");
+  syncCloudView();
+  if (!locked) {
+    label.classList.add("hidden");
+    return;
+  }
+  const name = state.entry.kind === "virtual" ? "虚拟狗" : "真机建图";
+  const mapName = (state.maps || []).find((m) => m.id === state.map_id);
+  label.textContent = `${name} · ${mapName ? mapName.label : "当前地图"} · 这次不再更换`;
+  label.classList.remove("hidden");
+}
+
+document.querySelectorAll("input[name=entry-kind]").forEach((el) => {
+  el.addEventListener("change", () => {
+    gateStart = null;
+    refreshGateForm();
+    draw();
+  });
+});
+$("gate-robot-map").onchange = async () => {
+  gateStart = null;
+  refreshGateForm();
+  const id = $("gate-robot-map").value;
   if (id === "__new__") return;
   const result = await post("/api/map/select", { id });
-  if (!result.ok) $("session-status").textContent = result.error || "换地图失败";
+  if (!result.ok) $("gate-status").textContent = result.error || "换地图失败";
 };
-document.querySelectorAll("input[name=session-mode]").forEach((el) => {
-  el.addEventListener("change", () => refreshSessionForm());
+$("gate-virtual-map").onchange = async () => {
+  const result = await post("/api/map/select", { id: $("gate-virtual-map").value });
+  if (!result.ok) $("gate-status").textContent = result.error || "换地图失败";
+};
+$("gate-yaw").addEventListener("input", () => {
+  if (!gateStart) return;
+  gateStart.yaw = Number($("gate-yaw").value) || 0;
+  draw();
 });
-$("session-start").onclick = async () => {
-  const isNew = $("session-map").value === "__new__";
-  const body = { new: isNew, mode: sessionMode() };
-  if (isNew) body.name = $("session-name").value;
-  else {
-    body.id = $("session-map").value;
-    if (sessionMode() === "localization") {
-      body.x = $("session-x").value;
-      body.y = $("session-y").value;
-      body.yaw_deg = $("session-yaw").value || "0";
-    }
+$("gate-enter").onclick = async () => {
+  const kind = gateKind();
+  const body = { kind };
+  if (kind === "virtual") {
+    body.id = $("gate-virtual-map").value;
+  } else if ($("gate-robot-map").value === "__new__") {
+    body.new = true;
+    body.name = $("gate-name").value;
+  } else {
+    body.new = false;
+    body.id = $("gate-robot-map").value;
+    body.x = $("gate-x").value;
+    body.y = $("gate-y").value;
+    body.yaw_deg = $("gate-yaw").value || "0";
   }
-  const result = await post("/api/session", body);
-  $("session-status").textContent = result.ok ? (result.detail || "已开始") : (result.error || "没有开始");
+  const result = await post("/api/entry", body);
+  $("gate-status").textContent = result.ok ? (result.detail || "已进入") : (result.error || "没有进入");
 };
 
 $("map-select").onchange = async () => {
+  if (state && state.entry && state.entry.locked) return;
   const sel = $("map-select");
   const r = await post("/api/map/select", { id: sel.value });
   if (!r.ok) {
@@ -731,11 +859,8 @@ $("map-select").onchange = async () => {
 function renderSide() {
   if (!state) return;
   fillMapList();
-  fillSessionList();
-  if (state.session && state.session.ready && $("session-status") && !$("session-status").textContent) {
-    const modeName = state.session.mode === "localization" ? "只定位" : "建图";
-    $("session-status").textContent = `${state.session.label} · ${modeName} · ${state.session.detail || ""}`;
-  }
+  fillGateLists();
+  applyEntryLock();
   const pose = state.pose ? `定位 ${state.pose.x.toFixed(2)}, ${state.pose.y.toFixed(2)}` : "还没有定位";
   const map = state.map ? `地图 ${state.map.width}×${state.map.height}${state.live_map ? "（实时）" : "（已保存）"}` : "无地图";
   const learnNote = state.nav && state.nav.mode === "learn" && state.nav.active ? ` · ${state.nav.status}` : "";
@@ -796,6 +921,7 @@ function renderSide() {
   }
   if (tab === "learn" && showCost && state.learn && state.learn.cost_seq !== costSeq && state.learn.cost_seq !== costLoading) {
     const seq = state.learn.cost_seq;
+    const counted = (state.learn.obstacles || []).length;
     costLoading = seq;
     const next = new Image();
     next.onload = () => {
@@ -803,6 +929,7 @@ function renderSide() {
       costImg = next;
       costReady = true;
       costSeq = seq;
+      costCount = counted;
       costLoading = -1;
       draw();
     };
@@ -1386,7 +1513,19 @@ $("delete-last").onclick = () => {
     else noteDog("刚放的障碍已删掉。");
   });
 };
-$("clear-blocks").onclick = () => post("/api/learn/obstacle", { op: "clear" });
+$("clear-blocks").onclick = () => {
+  const had = ((state && state.learn && state.learn.obstacles) || []).length;
+  if (state && state.learn) {
+    state.learn.obstacles = [];
+    obstacleRev = -1;
+  }
+  draw();
+  post("/api/learn/obstacle", { op: "clear" }).then((r) => {
+    if (!r.ok && r.error) noteDog(r.error);
+    else if (!had) noteDog("现在没有演示障碍。黄橙色是墙边加厚，清不掉。");
+    else noteDog("演示障碍已清掉。黄橙色是墙边加厚，会留着。");
+  });
+};
 $("learn-retry").onclick = async () => {
   const result = await post("/api/learn/retry", {});
   if (!result.ok) $("learn-status").textContent = result.error || "现在不能重试";

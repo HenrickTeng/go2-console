@@ -44,6 +44,61 @@ def in_bounds(grid: Grid, col: int, row: int) -> bool:
     return 0 <= col < grid.width and 0 <= row < grid.height
 
 
+def erase_speck(
+    grid: Grid,
+    x: float,
+    y: float,
+    max_cells: int = 120,
+    max_span_m: float = 1.3,
+) -> str:
+    """Clear one small occupied blob. Long chains, such as a glass door, stay."""
+    col, row = world_to_cell(grid, x, y)
+    reach = max(1, int(round(0.25 / max(grid.resolution, 1e-3))))
+    found = None
+    best = 1e18
+    for dr in range(-reach, reach + 1):
+        for dc in range(-reach, reach + 1):
+            c, r = col + dc, row + dr
+            if not in_bounds(grid, c, r):
+                continue
+            if grid.data[r * grid.width + c] <= 0:
+                continue
+            dist = dc * dc + dr * dr
+            if dist < best:
+                best = dist
+                found = (c, r)
+    if found is None:
+        return ""
+    seen: list[tuple[int, int]] = []
+    stack = [found]
+    mark = {found}
+    too_big = False
+    while stack:
+        c, r = stack.pop()
+        seen.append((c, r))
+        if len(seen) > max_cells:
+            too_big = True
+            break
+        for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            nc, nr = c + dc, r + dr
+            if (nc, nr) in mark or not in_bounds(grid, nc, nr):
+                continue
+            if grid.data[nr * grid.width + nc] <= 0:
+                continue
+            mark.add((nc, nr))
+            stack.append((nc, nr))
+    if too_big:
+        return "long"
+    cols = [c for c, _ in seen]
+    rows = [r for _, r in seen]
+    span = max(max(cols) - min(cols), max(rows) - min(rows)) * grid.resolution
+    if span > max_span_m:
+        return "long"
+    for c, r in seen:
+        grid.data[r * grid.width + c] = 0
+    return f"ok:{len(seen)}"
+
+
 def cell_blocked(grid: Grid, col: int, row: int) -> bool:
     if not in_bounds(grid, col, row):
         return True
@@ -216,16 +271,36 @@ def plan(grid: Grid, start: tuple[float, float], goal: tuple[float, float]) -> l
         cells.append(came[cells[-1]])
     cells.reverse()
     pts = [cell_to_world(grid, i % w, i // w) for i in cells]
-    return _simplify(pts)
+    return _simplify(pts, grid=grid)
 
 
-def _simplify(pts: list[tuple[float, float]], tol: float = 0.08) -> list[tuple[float, float]]:
+def _segment_clear(grid: Grid, a: tuple[float, float], b: tuple[float, float]) -> bool:
+    dist = math.hypot(b[0] - a[0], b[1] - a[1])
+    steps = max(1, int(dist / max(grid.resolution, 1e-3)))
+    for i in range(steps + 1):
+        t = i / steps
+        x = a[0] + t * (b[0] - a[0])
+        y = a[1] + t * (b[1] - a[1])
+        if cell_blocked(grid, *world_to_cell(grid, x, y)):
+            return False
+    return True
+
+
+def _simplify(
+    pts: list[tuple[float, float]],
+    tol: float = 0.08,
+    grid: Grid | None = None,
+) -> list[tuple[float, float]]:
     if len(pts) < 3:
         return pts
-    return _rdp(pts, tol)
+    return _rdp(pts, tol, grid)
 
 
-def _rdp(pts: list[tuple[float, float]], tol: float) -> list[tuple[float, float]]:
+def _rdp(
+    pts: list[tuple[float, float]],
+    tol: float,
+    grid: Grid | None = None,
+) -> list[tuple[float, float]]:
     if len(pts) < 3:
         return pts
     ax, ay = pts[0]
@@ -239,9 +314,10 @@ def _rdp(pts: list[tuple[float, float]], tol: float) -> list[tuple[float, float]
         if dist > worst:
             worst = dist
             worst_i = i
-    if worst <= tol:
+    shortcut_clear = grid is None or _segment_clear(grid, pts[0], pts[-1])
+    if worst <= tol and shortcut_clear:
         return [pts[0], pts[-1]]
-    return _rdp(pts[: worst_i + 1], tol)[:-1] + _rdp(pts[worst_i:], tol)
+    return _rdp(pts[: worst_i + 1], tol, grid)[:-1] + _rdp(pts[worst_i:], tol, grid)
 
 
 def _lookahead(path: list[tuple[float, float]], x: float, y: float, dist: float) -> tuple[float, float]:
@@ -283,7 +359,12 @@ def _lookahead(path: list[tuple[float, float]], x: float, y: float, dist: float)
     return path[-1]
 
 
-def follow(pose: tuple[float, float, float], path: list[tuple[float, float]], speed: float) -> tuple[float, float, bool]:
+def follow(
+    pose: tuple[float, float, float],
+    path: list[tuple[float, float]],
+    speed: float,
+    grid: Grid | None = None,
+) -> tuple[float, float, bool]:
     """Return vx, wz, arrived. Body frame: +x forward."""
     if not path:
         return 0.0, 0.0, True
@@ -291,8 +372,18 @@ def follow(pose: tuple[float, float, float], path: list[tuple[float, float]], sp
     gx, gy = path[-1]
     if math.hypot(gx - x, gy - y) < 0.35:
         return 0.0, 0.0, True
-    target = _lookahead(path, x, y, 1.2)
+    reach = 1.2
+    target = _lookahead(path, x, y, reach)
+    if grid is not None:
+        while reach > 0.28 and not _segment_clear(grid, (x, y), target):
+            reach *= 0.5
+            target = _lookahead(path, x, y, reach)
     err = _wrap(math.atan2(target[1] - y, target[0] - x) - yaw)
+    if grid is not None:
+        probe = 0.15
+        if cell_blocked(grid, *world_to_cell(grid, x + math.cos(yaw) * probe, y + math.sin(yaw) * probe)):
+            turn = err if abs(err) > 0.2 else (0.6 if err >= 0 else -0.6)
+            return 0.0, max(-0.5, min(0.5, 0.9 * turn)), False
     if abs(err) > 1.15:
         return 0.0, max(-0.5, min(0.5, 0.9 * err)), False
     vx = speed * max(0.2, math.cos(err))

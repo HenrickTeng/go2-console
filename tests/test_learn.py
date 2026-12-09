@@ -23,6 +23,46 @@ def room() -> Grid:
     return Grid(w, h, 0.1, 0.0, 0.0, data)
 
 
+def test_erase_speck_removes_a_person_and_keeps_a_long_chain():
+    from go2_console.grid import erase_speck
+
+    w = h = 40
+    data = array("b", [0]) * (w * h)
+    for col, row in ((5, 5), (6, 5), (5, 6)):
+        data[row * w + col] = 100
+    for col in range(8, 36):
+        data[20 * w + col] = 100
+    grid = Grid(w, h, 0.05, 0.0, 0.0, data)
+    assert erase_speck(grid, 0.28, 0.28).startswith("ok:")
+    assert grid.data[5 * w + 5] == 0
+    assert erase_speck(grid, 1.0, 1.02) == "long"
+    assert grid.data[20 * w + 10] == 100
+
+
+def test_astar_rounds_an_elbow_without_cutting_it():
+    import math
+
+    from go2_console.grid import cell_blocked, world_to_cell
+
+    grid = prepare_cost(elbow(), [], [], 0.2)
+    result = plan_global("astar", grid, (1.0, 2.1), (3.6, 5.0))
+    path = result["path"]
+    assert path and not path_blocked(grid, path)
+    x, y, yaw = 1.0, 2.1, 0.0
+    for _ in range(400):
+        assert not cell_blocked(grid, *world_to_cell(grid, x, y))
+        cmd = local_command("none", (x, y, yaw), path, grid, 0.22)
+        if cmd["arrived"] or y > 4.2:
+            break
+        nx = x + math.cos(yaw) * cmd["vx"] * 0.1
+        ny = y + math.sin(yaw) * cmd["vx"] * 0.1
+        yaw += cmd["wz"] * 0.1
+        if cell_blocked(grid, *world_to_cell(grid, nx, ny)):
+            break
+        x, y = nx, ny
+    assert y > 3.6
+
+
 def test_astar_and_dijkstra_round_the_wall():
     grid = prepare_cost(room(), [], [], 0.2)
     start, goal = (0.5, 1.2), (3.2, 1.2)
@@ -81,11 +121,13 @@ def test_local_rollouts_stay_numbers():
     grid = prepare_cost(room(), [], [], 0.2)
     path = plan_global("astar", grid, (0.4, 1.2), (3.2, 1.2))["path"]
     pose = (0.4, 1.2, 0.0)
-    for kind in ("none", "dwa", "mppi", "avoid"):
+    for kind in ("dwa", "mppi", "avoid"):
         cmd = local_command(kind, pose, path, grid, 0.22, random.Random(1))
         assert abs(cmd["vx"]) <= 0.22
         assert abs(cmd["wz"]) <= 0.6
         assert cmd["rollouts"] and cmd["rollouts"][0]
+    plain = local_command("none", pose, path, grid, 0.22, random.Random(1))
+    assert plain["rollouts"] == [] and plain["chosen"] == []
 
 
 def test_pair_blocks_more_than_one_person():
@@ -274,6 +316,24 @@ def test_cost_overlay_is_png():
     thick = prepare_cost(base, [{"x": 1.0, "y": 1.0, "r": 0.25}], [], 0.2)
     blob = cost_png(base, thick, [{"x": 1.0, "y": 1.0, "r": 0.25}], 0.2)
     assert blob.startswith(b"\x89PNG")
+
+
+def test_cost_overlay_is_darker_against_the_wall():
+    import io
+
+    from PIL import Image
+
+    w = h = 12
+    data = array("b", [0]) * (w * h)
+    for row in range(h):
+        data[row * w + 2] = 100
+    base = Grid(w, h, 0.1, 0.0, 0.0, data)
+    thick = prepare_cost(base, [], [], 0.3)
+    im = Image.open(io.BytesIO(cost_png(base, thick, [], 0.3)))
+    beside = im.getpixel((3, h - 1 - 6))
+    outer = im.getpixel((5, h - 1 - 6))
+    assert beside[3] > outer[3]
+    assert beside[1] < outer[1]
 
 
 if __name__ == "__main__":

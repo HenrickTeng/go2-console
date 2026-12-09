@@ -74,6 +74,11 @@ body.view-3d .map-wrap {
 }
 body.view-3d .cloud-view { display: block; height: auto; min-height: 0; border-radius: 12px; overflow: hidden; }
 body.view-3d .plan { height: auto; min-height: 0; }
+.virtual-only { display: none; }
+body.virtual-dog .virtual-only { display: block; }
+body.virtual-dog .real-only { display: none !important; }
+body.virtual-dog.view-3d .map-wrap { display: block; height: auto; background: #e2e8f0; }
+body.virtual-dog.view-3d .plan { height: 560px; }
 .view-tag {
   display: none; position: absolute; left: 10px; top: 10px; z-index: 2;
   background: rgba(15, 23, 42, 0.72); color: #fff; font-size: 12px; font-weight: 600;
@@ -122,6 +127,23 @@ textarea { min-height: 72px; }
 .hidden { display: none; }
 footer { padding: 8px 18px 20px; color: var(--muted); font-size: 13px; }
 h2 { margin: 14px 0 8px; font-size: 16px; font-weight: 600; }
+.fold { margin: 0 0 6px; border-bottom: 1px solid var(--line); }
+.fold summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 2px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: "▾"; color: var(--muted); font-size: 12px; font-weight: 500; }
+.fold:not([open]) summary::after { content: "▸"; }
+.fold:not([open]) summary { margin-bottom: 0; }
 .panel h2:first-child { margin-top: 0; }
 .choice label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .choice input, .check input { width: auto; }

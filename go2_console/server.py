@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 from .grid import (
     cell_blocked,
+    erase_speck as erase_grid_speck,
     follow,
     free_inside,
     inflate,
@@ -157,6 +158,7 @@ class Console:
         self.tele_twist = (0.0, 0.0, 0.0)
         self.tele_speed = 0.20
         self.places: list[dict] = []
+        self.entry: str | None = None
         self.follow_live = True
         self.map_id = self._default_map_id()
         self.map_dir = resolve_saved_map(self.map_id) or EXAMPLE
@@ -325,6 +327,9 @@ class Console:
             self.ros.set_twist(0.0, 0.0, 0.0, False)
             return
         if teleop:
+            if self.entry != "robot":
+                self.ros.stop()
+                return
             vx, vy, wz = tele
             moving = abs(vx) + abs(vy) + abs(wz) > 1e-4
             self.ros.set_twist(vx, vy, wz, moving)
@@ -368,7 +373,7 @@ class Console:
                     self.mission["status"] = self.nav["status"]
                     self.mission["active"] = False
             return
-        vx, wz, arrived = follow(pose, path, NAV_SPEED)
+        vx, wz, arrived = follow(pose, path, NAV_SPEED, self._walkable(grid))
         if arrived:
             self.ros.stop()
             self._arrived()
@@ -480,6 +485,9 @@ class Console:
         if len(path) < 2:
             with self.lock:
                 self.nav["active"] = False
+                self.nav["demo"] = False
+                self.nav["rollouts"] = []
+                self.nav["chosen"] = []
                 self.nav["status"] = "没有可走的全局路径"
             return
         cost = self._lesson_cost(grid, circles, places)
@@ -498,6 +506,7 @@ class Console:
                 self.nav["active"] = False
                 self.nav["demo"] = False
                 self.nav["rollouts"] = []
+                self.nav["chosen"] = []
                 self.nav["status"] = "演示走到了路径尽头"
             return
         self._nudge_demo(cmd["vx"], cmd["wz"], scale, cost)
@@ -528,9 +537,8 @@ class Console:
             step = min(0.1, left)
             nx = x + math.cos(yaw) * vx * step
             ny = y + math.sin(yaw) * vx * step
-            if grid is not None and cell_blocked(grid, *world_to_cell(grid, nx, ny)):
-                break
-            x, y = nx, ny
+            if grid is None or not cell_blocked(grid, *world_to_cell(grid, nx, ny)):
+                x, y = nx, ny
             yaw = _wrap(yaw + wz * step)
             left -= step
         with self.lock:
@@ -644,9 +652,8 @@ class Console:
             step = min(0.1, left)
             nx = x + math.cos(yaw) * vx * step
             ny = y + math.sin(yaw) * vx * step
-            if grid is not None and cell_blocked(grid, *world_to_cell(grid, nx, ny)):
-                break
-            x, y = nx, ny
+            if grid is None or not cell_blocked(grid, *world_to_cell(grid, nx, ny)):
+                x, y = nx, ny
             yaw = _wrap(yaw + wz * step)
             left -= step
         with self.lock:
@@ -753,7 +760,10 @@ class Console:
                 "control_hz": 10,
                 "global_hz": 1,
             }
-            if self.follow_live:
+            if self.entry == "virtual":
+                detail = f"虚拟狗 · {map_label(self.map_id)} · 不给真机发速度"
+                shown_id = self.map_id
+            elif self.follow_live:
                 detail = self.ros.detail if live else self.ros.detail + " · 没有真机，进阶学习里可以拖动狗"
                 shown_id = "live" if live else self.map_id
             else:
@@ -762,6 +772,7 @@ class Console:
             return {
                 "ros": self.ros.ok,
                 "ros_detail": detail,
+                "entry": {"kind": self.entry or "", "locked": bool(self.entry)},
                 "map_id": shown_id,
                 "maps": maps,
                 "estop": self.estop,
@@ -833,15 +844,18 @@ class Console:
                 self._cost_png = blob
         return blob
 
-    def set_teleop(self, on: bool) -> None:
+    def set_teleop(self, on: bool) -> dict:
+        if on and self.entry != "robot":
+            return {"ok": False, "error": "这次是虚拟狗，遥控不会打开。"}
         with self.lock:
             if on and (self.nav["active"] or self.mission["active"]):
-                return
+                return {"ok": False, "error": "导航或任务还在走，先停止。"}
             self.teleop = on
             if not on:
                 self.tele_twist = (0.0, 0.0, 0.0)
         if not on:
             self.ros.stop()
+        return {"ok": True}
 
     def set_keys(self, keys: dict) -> None:
         with self.lock:
@@ -881,8 +895,45 @@ class Console:
         self._save_semantic()
         return {"ok": True, "live": live, "width": grid.width, "height": grid.height, "dir": str(target)}
 
+    def enter(self, body: dict, apply_robot: bool) -> dict:
+        """Pick virtual-dog or real Go2 once. A second choice is refused."""
+        if self.entry:
+            return {"ok": False, "error": "这次已经选定，不能再换。"}
+        kind = body.get("kind")
+        if kind == "virtual":
+            chosen = self.select_map(str(body.get("id") or ""))
+            if not chosen.get("ok"):
+                return chosen
+            self.entry = "virtual"
+            return {
+                "ok": True,
+                "kind": "virtual",
+                "map_id": chosen.get("id"),
+                "detail": "虚拟狗。只在这张已保存的地图上走，不给真机发速度。",
+            }
+        if kind != "robot":
+            return {"ok": False, "error": "先选虚拟狗或真机建图。"}
+        if not body.get("new"):
+            try:
+                float(body["x"])
+                float(body["y"])
+            except (KeyError, TypeError, ValueError):
+                return {"ok": False, "error": "先在地图上点出发点。"}
+            body = dict(body)
+            body["mode"] = "mapping"
+            if body.get("yaw_deg") in (None, ""):
+                body["yaw_deg"] = 0
+        started = self.begin_session(body, apply_robot)
+        if not started.get("ok"):
+            return started
+        self.entry = "robot"
+        started["kind"] = "robot"
+        return started
+
     def begin_session(self, body: dict, apply_robot: bool) -> dict:
         """Record the map and mode for this robot connection. Does not publish cmd_vel."""
+        if self.entry:
+            return {"ok": False, "error": "这次已经选定，不能再换。"}
         is_new = bool(body.get("new"))
         mode = "mapping" if is_new else (body.get("mode") or "mapping")
         if mode not in ("mapping", "localization"):
@@ -991,6 +1042,8 @@ class Console:
 
     def select_map(self, map_id: str) -> dict:
         """Show a saved map, or the live /map when map_id is \"live\". Does not move the robot."""
+        if self.entry:
+            return {"ok": False, "error": "这次已经选定，不能换地图。"}
         if map_id == "live":
             ros_map, _pose = self.ros.snapshot()
             if ros_map is None:
@@ -1043,6 +1096,38 @@ class Console:
         self.obstacles = []
         self.obstacle_rev += 1
 
+    def erase_speck(self, x: float, y: float) -> dict:
+        """Remove one pedestrian-sized black blob from the saved map. Keepout zones stay."""
+        grid, _, live = self._grid()
+        if grid is None:
+            return {"ok": False, "error": "还没有地图"}
+        if live:
+            return {"ok": False, "error": "这是正在建的图，擦了也会被雷达盖住。用已保存的地图。"}
+        with self.lock:
+            target = self.saved_grid
+        if target is None:
+            return {"ok": False, "error": "还没有已保存的地图"}
+        result = erase_grid_speck(target, x, y)
+        if result == "long":
+            return {"ok": True, "cleared": 0, "skipped": "long"}
+        if not result.startswith("ok:"):
+            return {"ok": True, "cleared": 0, "skipped": ""}
+        cleared = int(result.split(":", 1)[1])
+        with self.lock:
+            self._png = b""
+            self._png_seq += 1
+            self._token = None
+            self._walk_key = None
+            self._walk_grid = None
+            self._wall_key = None
+            self._wall_grid = None
+            self._cost_key = None
+            self._cost_png = b""
+            self.preview_path = []
+            folder = self.map_dir
+        save_ros_map(target, folder)
+        return {"ok": True, "cleared": cleared, "skipped": ""}
+
     def set_places(self, places: list, mission_text: str | None = None) -> dict:
         clean = []
         for item in places:
@@ -1083,6 +1168,8 @@ class Console:
         return {"ok": True, "goal": list(goal), "path": path}
 
     def start_nav(self, body: dict) -> dict:
+        if self.entry != "robot":
+            return {"ok": False, "error": "这次是虚拟狗，不会让真机走。用进阶学习里的演示。"}
         with self.lock:
             if self.estop:
                 return {"ok": False, "error": "急停中"}
@@ -1116,6 +1203,8 @@ class Console:
             self.nav["paused"] = False
             self.nav["status"] = "已停止"
             self.nav["rollouts"] = []
+            self.nav["chosen"] = []
+            self.nav["previous_path"] = []
             self.mission["active"] = False
             self.mission["status"] = "已停止"
             self.teleop = False
@@ -1123,6 +1212,8 @@ class Console:
         self.ros.stop()
 
     def start_mission(self, text: str) -> dict:
+        if self.entry != "robot":
+            return {"ok": False, "error": "这次是虚拟狗，不会让真机走。"}
         with self.lock:
             if self.estop:
                 return {"ok": False, "error": "急停中"}
@@ -1170,6 +1261,7 @@ class Console:
             self.nav["paused"] = False
             self.nav["rollouts"] = []
             self.nav["chosen"] = []
+            self.nav["previous_path"] = []
         self.ros.stop()
 
     def learn_trace(self, body: dict) -> dict:
@@ -1205,6 +1297,8 @@ class Console:
         return payload
 
     def learn_start(self, body: dict) -> dict:
+        if self.entry != "robot":
+            return {"ok": False, "error": "这次是虚拟狗，不会让真机走。点「沿这条路演示」。"}
         kind = body.get("planner") if body.get("planner") in GLOBAL_PLANNERS else "astar"
         local = body.get("local") if body.get("local") in LOCAL_PLANNERS else "none"
         with self.lock:
@@ -1288,11 +1382,13 @@ class Console:
             with self.lock:
                 if tune is not None:
                     self.local_tune = tune
-                if self.nav.get("demo"):
-                    self.nav["local"] = local
-                    if self.nav.get("paused"):
-                        self.nav["paused"] = False
-                        self.nav["status"] = "换了局部规划器，继续沿原来的全局路径"
+                self.nav["local"] = local
+                if local == "none":
+                    self.nav["rollouts"] = []
+                    self.nav["chosen"] = []
+                elif self.nav.get("demo") and self.nav.get("paused"):
+                    self.nav["paused"] = False
+                    self.nav["status"] = "换了局部规划器，继续沿原来的全局路径"
             return {"ok": True, "local": local}
         if op == "tune":
             tune = clamp_tune(body)
@@ -1377,6 +1473,9 @@ class Console:
             with self.lock:
                 self.obstacles = []
                 self.obstacle_rev += 1
+                if not self.nav.get("active") or (self.nav.get("local") or "none") == "none":
+                    self.nav["rollouts"] = []
+                    self.nav["chosen"] = []
                 self._resume_after_obstacle("演示障碍已清掉。")
             return {"ok": True}
         if op == "delete":
@@ -1542,10 +1641,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "estop": CONSOLE.estop})
             return
         if path == "/api/teleop":
-            CONSOLE.set_teleop(bool(body.get("on")))
-            if "speed" in body:
+            result = CONSOLE.set_teleop(bool(body.get("on")))
+            if result.get("ok") and "speed" in body:
                 CONSOLE.tele_speed = max(0.05, min(MAX_SPEED, float(body["speed"])))
-            self._json(200, {"ok": True})
+            self._json(200, result)
+            return
+        if path == "/api/entry":
+            self._json(200, CONSOLE.enter(body, cable_up()))
             return
         if path == "/api/keys":
             CONSOLE.set_keys(body.get("keys") or {})
@@ -1553,6 +1655,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/map/save":
             self._json(200, CONSOLE.save_map())
+            return
+        if path == "/api/map/erase":
+            try:
+                x = float(body.get("x"))
+                y = float(body.get("y"))
+            except (TypeError, ValueError):
+                self._json(200, {"ok": False, "error": "需要在地图上点一个黑点"})
+                return
+            self._json(200, CONSOLE.erase_speck(x, y))
             return
         if path == "/api/session":
             self._json(200, CONSOLE.begin_session(body, cable_up()))

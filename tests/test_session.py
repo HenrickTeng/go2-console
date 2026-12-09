@@ -73,6 +73,28 @@ def test_session_rules_do_not_launch(tmp_path):
         record = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
         assert record["map_id"] == "data/map"
         assert record["mode"] == "localization"
+
+        gate = Console()
+        virtual = gate.enter({"kind": "virtual", "id": "data/maze_20x20"}, apply_robot=False)
+        assert virtual["ok"] is True
+        assert virtual["kind"] == "virtual"
+        assert gate.enter({"kind": "robot", "new": True, "name": "another"}, False)["ok"] is False
+        assert gate.select_map("data/map")["ok"] is False
+        assert gate.start_nav({})["ok"] is False
+
+        real = Console()
+        missing_pose = real.enter({"kind": "robot", "new": False, "id": "data/map"}, False)
+        assert missing_pose["ok"] is False
+        assert "出发点" in missing_pose["error"]
+        started = real.enter(
+            {"kind": "robot", "new": False, "id": "data/map", "x": 1.5, "y": -2, "yaw_deg": 90},
+            False,
+        )
+        assert started["ok"] is True
+        assert started["kind"] == "robot"
+        params = SLAM_PARAMS.read_text(encoding="utf-8")
+        assert "mode: mapping" in params
+        assert "map_start_pose:" in params
     finally:
         if folder.exists():
             shutil.rmtree(folder)
